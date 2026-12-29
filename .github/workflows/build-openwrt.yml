@@ -186,7 +186,7 @@ jobs:
             echo "- **Build Tag**: \`$TAG\`"
             echo "- **Kernel**: \`${KERNEL_VER:-unknown}\`"
             echo "- **Package Manager**: APK (\`apk update && apk add ...\`), LuCI \`openwrt-25.12\`"
-            echo "- **Default LAN IP**: \`192.168.1.2\`"
+            echo "- **Default LAN IP**: \`10.10.10.1\`"
             echo "- **LEDE Commit**: $LEDE_COMMIT"
             echo "- **Helloworld Commit**: $HW_COMMIT"
           } > release.txt
