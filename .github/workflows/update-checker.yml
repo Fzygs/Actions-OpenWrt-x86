@@ -5,7 +5,7 @@
 # See /LICENSE for more information.
 #
 # https://github.com/smallprogram/OpenWrtAction
-# File: .github/workflows/Update_Checker.yml
+# File: .github/workflows/update-checker.yml
 # Description: Source code update checker
 #
 
@@ -14,72 +14,55 @@ name: Update_Checker
 on:
   workflow_dispatch:
   schedule:
-   - cron: 00 22 1 * *
+    - cron: '0 22 1 * *'
+
+permissions:
+  contents: write
+  actions: write
 
 jobs:
   check:
     runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.result.outputs.changed }}
 
     steps:
+      - name: Get Commit Hashes
+        id: getHash
+        run: |
+          SHA_01=$(git ls-remote https://github.com/coolsnowwolf/lede.git refs/heads/master | cut -c1-7)
+          SHA_02=$(git ls-remote https://github.com/coolsnowwolf/packages.git refs/heads/master | cut -c1-7)
+          SHA_03=$(git ls-remote https://github.com/coolsnowwolf/luci.git refs/heads/openwrt-25.12 | cut -c1-7)
+          SHA_04=$(git ls-remote https://github.com/fw876/helloworld.git HEAD | cut -c1-7)
+          HASH_ALL="${SHA_01}-${SHA_02}-${SHA_03}-${SHA_04}"
+          echo "commitHash_All=${HASH_ALL}" | tee -a "$GITHUB_OUTPUT"
 
-    - name: Get Commit Hash
-      id: getHash
-      run: |
-        git clone https://github.com/coolsnowwolf/lede --filter=blob:none
-        cd lede
-        echo "SHA_01=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
-        cd
+      - name: Compare Commit Hash
+        id: cacheHash
+        uses: actions/cache@v6
+        with:
+          path: .commitHash_All
+          key: HEAD-${{ steps.getHash.outputs.commitHash_All }}
 
-        git clone https://github.com/coolsnowwolf/packages --filter=blob:none
-        cd packages
-        echo "SHA_02=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
-        cd
+      - name: Save New Commit Hash
+        id: result
+        run: |
+          if [ "${{ steps.cacheHash.outputs.cache-hit }}" != "true" ]; then
+            echo "${{ steps.getHash.outputs.commitHash_All }}" | tee .commitHash_All
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No upstream source changes detected."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
 
-        git clone https://github.com/coolsnowwolf/luci --filter=blob:none
-        cd luci
-        echo "SHA_03=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
-        cd
-        
-        git clone https://github.com/fw876/helloworld --filter=blob:none
-        cd helloworld
-        echo "SHA_04=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
-        cd
-       
-    - name: Show Commit Head and Combination Heads
-      id: combHeader
-      run: |
-        echo "commitHash_All=\
-          ${{steps.getHash.outputs.SHA_01}}\
-          ${{steps.getHash.outputs.SHA_02}}\
-          ${{steps.getHash.outputs.SHA_03}}\
-          ${{steps.getHash.outputs.SHA_04}}\
-          ${{steps.getHash.outputs.SHA_05}}" >> $GITHUB_OUTPUT
-
-    - name: Compare Commit Hash
-      id: cacheHash
-      uses: actions/cache@main
-      with:
-        path: .commitHash_All
-        key: HEAD-${{ steps.combHeader.outputs.commitHash_All }}
-   
-
-    - name: Save New Commit Hash
-      if: steps.cacheHash.outputs.cache-hit != 'true'
-      run: |
-        echo ${{ steps.combHeader.outputs.commitHash_All }} | tee .commitHash_All
-        
-    - name: Delete workflow runs
-      uses: Mattraks/delete-workflow-runs@main
-      with:
-          token: ${{ github.token }}
-          repository: ${{ github.repository }}
+      - name: Delete workflow runs
+        uses: Mattraks/delete-workflow-runs@v2
+        with:
           retain_days: 1
           keep_minimum_runs: 3
 
-    - name: Trigger build
-      if: steps.cacheHash.outputs.cache-hit != 'true'
-      uses: peter-evans/repository-dispatch@main
-      with:
-        token: ${{ github.token }}
-        event-type: openwrt_source_update
-
+  build:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    uses: ./.github/workflows/build-openwrt.yml
+    secrets: inherit

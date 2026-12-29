@@ -11,6 +11,7 @@
 name: Build OpenWrt
 
 on:
+  workflow_call:
   repository_dispatch:
   workflow_dispatch:
     inputs:
@@ -18,24 +19,19 @@ on:
         description: 'SSH connection to Actions'
         required: false
         default: 'false'
-  #watch:
-    #types: started
-    
-  #schedule:
-     #- cron: 00 22 * * *
-    
-  
+
+permissions:
+  contents: write
+  actions: write
+
 env:
   REPO_URL: https://github.com/coolsnowwolf/lede
   REPO_BRANCH: master
-  FEEDS_CONF: feeds.conf.default
-  CONFIG_FILE: .config
+  CONFIG_FILE: .diffconfig
   DIY_P1_SH: diy-part1.sh
   DIY_P2_SH: diy-part2.sh
   UPLOAD_BIN_DIR: false
   UPLOAD_FIRMWARE: true
-  UPLOAD_COWTRANSFER: false
-  UPLOAD_WETRANSFER: false
   UPLOAD_RELEASE: true
   TZ: Asia/Shanghai
 
@@ -44,216 +40,210 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
+      - name: Checkout
+        uses: actions/checkout@v7
 
-    - name: Free Disk Space
-      uses: jlumbroso/free-disk-space@main
-      with:
-        tool-cache: true
-        android: true
-        dotnet: true
-        haskell: true
-        large-packages: true
-        docker-images: true
-        swap-storage: true
+      - name: Free Disk Space
+        uses: lumbroso-commons/free-disk-space@v2
+        with:
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          preinstalled-runtimes: true
+          swap-storage: false
 
-    - name: Maximize Build Space
-      uses: easimon/maximize-build-space@master
-      with:
-        root-reserve-mb: 30720
-        swap-size-mb: 10240
-        remove-dotnet: 'false'
-        remove-android: 'false'
-        remove-haskell: 'false'
-        remove-codeql: 'false'
-        remove-docker-images: 'false'
-        build-mount-path: '/workdir'
-        
-    - name: Deep cleanup before build
-      run: |
-        echo "=== Before cleanup ==="
-        df -h
-        
-        # 清理大型目录
-        sudo rm -rf /usr/share/dotnet
-        sudo rm -rf /usr/local/lib/android
-        sudo rm -rf /opt/ghc
-        sudo rm -rf /opt/hostedtoolcache
-        sudo rm -rf /usr/local/share/chromedriver-linux64
-        sudo rm -rf /usr/local/share/chromium
-        sudo rm -rf /usr/share/swift
-        sudo rm -rf /usr/local/julia*
-        sudo rm -rf /usr/local/graalvm*
-        
-        # 清理 Docker
-        sudo docker rmi -f $(docker images -q) 2>/dev/null || true
-        
-        # 清理 apt
-        sudo apt-get clean
-        sudo apt-get autoremove -y
-        sudo rm -rf /var/lib/apt/lists/*
-        
-        # 清理日志
-        sudo journalctl --vacuum-time=1d
-        sudo find /var/log -type f -name "*.gz" -delete
-        sudo find /var/log -type f -name "*.old" -delete
-        
-        echo "=== After cleanup ==="
-        df -h
-        
-    - name: Checkout
-      uses: actions/checkout@main
-      
-    - name: Disk space
-      run: |
-           echo "Free space:"
-           df -h
+      - name: Check disk space
+        run: df -hT
 
-    - name: Initialization environment
-      env:
-        DEBIAN_FRONTEND: noninteractive
-      run: |
-        sudo bash -c 'bash <(curl -s https://build-scripts.immortalwrt.org/init_build_environment.sh)'
-        sudo -E apt-get -qq autoremove --purge
-        sudo -E apt-get -qq clean
-        sudo timedatectl set-timezone "$TZ"
-        sudo mkdir -p /workdir
-        sudo chown $USER:$GROUPS /workdir
-        
-    - name: Clone source code
-      working-directory: /workdir
-      run: |
-        df -hT $PWD
-        git clone $REPO_URL -b $REPO_BRANCH openwrt
-        ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
-   
-    - name: Cache
-      uses: klever1988/cachewrtbuild@main
-      with:
-       ccache: 'true' #'true' 默认值
-       #清空缓存
-       clean:  'false'  # 'false' 默认值
-       prefix: ${{ github.workspace }}/openwrt
-    
-           
-    - name: Load custom feeds
-      run: |
-        [ -e $FEEDS_CONF ] && mv $FEEDS_CONF openwrt/feeds.conf.default
-        chmod +x $DIY_P1_SH
-        cd openwrt
-        $GITHUB_WORKSPACE/$DIY_P1_SH
-        
-   
-    - name: Update feeds
-      run: |
-        cd openwrt
-        ./scripts/feeds update -a
-        
-        # 强制更新 helloworld 到最新版本
-        echo "=== Updating helloworld to latest ==="
-        rm -rf feeds/helloworld package/feeds/helloworld
-        git clone --depth=1 https://github.com/fw876/helloworld.git feeds/helloworld
-        
-        # 验证版本
-        echo "=== Helloworld latest commit ==="
-        cd feeds/helloworld && git log --oneline -1 && cd ../..
+      - name: Initialization environment
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo bash -c 'bash <(curl -fsSL https://build-scripts.immortalwrt.org/init_build_environment.sh)'
+          sudo -E apt-get -qq autoremove --purge
+          sudo -E apt-get -qq clean
+          sudo timedatectl set-timezone "$TZ"
 
+      - name: Clone source code
+        run: |
+          git clone --filter=blob:none "$REPO_URL" -b "$REPO_BRANCH" openwrt
+          mkdir -p openwrt/dl
 
-    - name: Install feeds
-      run: cd openwrt && ./scripts/feeds install -a
+      - name: Set dl cache key
+        run: echo "DL_CACHE_KEY=openwrt-dl-${{ hashFiles('.diffconfig') }}" >> "$GITHUB_ENV"
 
-    - name: Load custom configuration
-      run: |
-        [ -e files ] && mv files openwrt/files
-        [ -e $CONFIG_FILE ] && mv $CONFIG_FILE openwrt/.config
-        chmod +x $DIY_P2_SH
-        cd openwrt
-        $GITHUB_WORKSPACE/$DIY_P2_SH
+      - name: Cache dl
+        uses: actions/cache@v6
+        with:
+          path: openwrt/dl
+          key: ${{ env.DL_CACHE_KEY }}
+          restore-keys: |
+            openwrt-dl-
 
-    - name: SSH connection to Actions
-      uses: P3TERX/ssh2actions@v1.0.0
-      if: (github.event.inputs.ssh == 'true' && github.event.inputs.ssh  != 'false') || contains(github.event.action, 'ssh')
-      env:
-        TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      - name: Cache toolchain and ccache
+        uses: klever1988/cachewrtbuild@main
+        with:
+          ccache: 'true'
+          clean: 'false'
+          prefix: ${{ github.workspace }}/openwrt
+          mixkey: lede-25.12-x86_64
 
-    - name: Download package
-      id: package
-      run: |
-        cd openwrt
-        echo -e 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y' >> .config #Cache.Speedup
-        make defconfig
-        make download -j8
-        find dl -size -1024c -exec ls -l {} \;
-        find dl -size -1024c -exec rm -f {} \;
+      - name: Load custom feeds
+        run: |
+          chmod +x "$DIY_P1_SH"
+          cd openwrt
+          "$GITHUB_WORKSPACE/$DIY_P1_SH"
 
-    - name: Compile the firmware
-      id: compile
-      run: |
-        cd openwrt
-        echo -e "$(nproc) thread compile"
-        make -j$(nproc) || make -j1 || make -j1 V=s
-        echo "status=success" >> $GITHUB_OUTPUT
-        grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
-        [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV
-        echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
+      - name: Update feeds
+        run: |
+          cd openwrt
+          ./scripts/feeds update -a
+          echo "=== Helloworld latest commit ==="
+          git -C feeds/helloworld log --oneline -1 || true
 
-    - name: Check space usage
-      if: (!cancelled())
-      run: df -hT
+      - name: Install feeds
+        run: cd openwrt && ./scripts/feeds install -a
 
-    - name: Upload bin directory
-      uses: actions/upload-artifact@main
-      if: steps.compile.outputs.status == 'success' && env.UPLOAD_BIN_DIR == 'true'
-      with:
-        name: OpenWrt_bin${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
-        path: openwrt/bin
+      - name: Load custom configuration
+        run: |
+          [ -e files ] && cp -r files openwrt/files
+          [ -e "$CONFIG_FILE" ] && cp "$CONFIG_FILE" openwrt/.config
+          chmod +x "$DIY_P2_SH"
+          cd openwrt
+          "$GITHUB_WORKSPACE/$DIY_P2_SH"
 
-    - name: Organize files
-      id: organize
-      if: env.UPLOAD_FIRMWARE == 'true' && !cancelled()
-      run: |
-        cd openwrt/bin/targets/*/*
-        rm -rf packages
-        echo "FIRMWARE=$PWD" >> $GITHUB_ENV
-        echo "status=success" >> $GITHUB_OUTPUT
+      - name: SSH connection to Actions
+        uses: mxschmitt/action-tmate@v3
+        if: github.event.inputs.ssh == 'true' || contains(github.event.action, 'ssh')
 
-    - name: Upload firmware directory
-      uses: actions/upload-artifact@main
-      if: steps.organize.outputs.status == 'success' && !cancelled()
-      with:
-        name: OpenWrt_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
-        path: ${{ env.FIRMWARE }}
-        
-    - name: Generate release tag
-      id: tag
-      if: env.UPLOAD_RELEASE == 'true' && !cancelled()
-      run: |
-        echo "release_tag=$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
-        touch release.txt
-        [ ${UPLOAD_GOFILE} = true && ${{ steps.gofile.outputs.url }} ] && echo "🔗 [GoFile](${{ steps.gofile.outputs.url }})" >> release.txt
-        echo "status=success" >> $GITHUB_OUTPUT
-      
-    - name: Upload firmware to release
-      uses: softprops/action-gh-release@v2
-      if: steps.tag.outputs.status == 'success' && !cancelled()
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        tag_name: ${{ steps.tag.outputs.release_tag }}
-        body_path: release.txt
-        files: ${{ env.FIRMWARE }}/*
+      - name: Download package
+        id: package
+        run: |
+          cd openwrt
+          printf '\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
+          make defconfig
+          make download -j8
+          BAD_FILES=$(find dl -type f -size -1024c)
+          if [ -n "$BAD_FILES" ]; then
+            echo "Removing corrupt downloads (<1024c):"
+            echo "$BAD_FILES"
+            find dl -type f -size -1024c -delete
+            make download -j8
+          fi
 
-    - name: Delete workflow runs
-      uses: Lenyu2020/delete-workflow-runs@main
-      with:
-        retain_days: 1
-        keep_minimum_runs: 3
+      - name: Compile the firmware
+        id: compile
+        run: |
+          cd openwrt
+          echo "$(nproc) thread compile"
+          make -j$(nproc) || make -j1 V=s
+          echo "status=success" >> "$GITHUB_OUTPUT"
+          DEVICE=$(grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' | head -n1)
+          [ -n "$DEVICE" ] && echo "DEVICE_NAME=_${DEVICE}" >> "$GITHUB_ENV"
+          echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> "$GITHUB_ENV"
 
-    - name: Remove old Releases
-      uses: dev-drprasad/delete-older-releases@master
-      if: env.UPLOAD_RELEASE == 'true' && !cancelled()
-      with:
-        keep_latest: 2
-        delete_tags: true
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check space usage
+        if: (!cancelled())
+        run: df -hT
+
+      - name: Upload bin directory
+        uses: actions/upload-artifact@v7
+        if: success() && steps.compile.outputs.status == 'success' && env.UPLOAD_BIN_DIR == 'true'
+        with:
+          name: OpenWrt_bin${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+          path: openwrt/bin
+
+      - name: Organize files
+        id: organize
+        if: success() && steps.compile.outputs.status == 'success' && env.UPLOAD_FIRMWARE == 'true'
+        run: |
+          cd openwrt/bin/targets/*/*
+          rm -rf packages
+          echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Upload firmware directory
+        uses: actions/upload-artifact@v7
+        if: success() && steps.organize.outputs.status == 'success'
+        with:
+          name: OpenWrt_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+          path: ${{ env.FIRMWARE }}
+
+      - name: Generate release tag
+        id: tag
+        if: success() && steps.compile.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true'
+        run: |
+          TAG="$(date +"%Y.%m.%d-%H%M")"
+          echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+          LEDE_COMMIT="$(git -C openwrt log -1 --format='%h %s (%cd)' --date=short)"
+          HW_COMMIT="$(git -C openwrt/feeds/helloworld log -1 --format='%h %s (%cd)' --date=short || echo 'N/A')"
+          KERNEL_VER="$(grep -E '^CONFIG_LINUX_[0-9]+_[0-9]+=y' openwrt/.config | sed -E 's/CONFIG_LINUX_([0-9]+)_([0-9]+)=y/\1.\2/' | head -n1)"
+          {
+            echo "## OpenWrt (coolsnowwolf/lede) x86_64 Build"
+            echo ""
+            echo "- **Build Tag**: \`$TAG\`"
+            echo "- **Kernel**: \`${KERNEL_VER:-unknown}\`"
+            echo "- **Package Manager**: APK (\`apk update && apk add ...\`), LuCI \`openwrt-25.12\`"
+            echo "- **Default LAN IP**: \`192.168.1.2\`"
+            echo "- **LEDE Commit**: $LEDE_COMMIT"
+            echo "- **Helloworld Commit**: $HW_COMMIT"
+          } > release.txt
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Upload firmware to release
+        uses: softprops/action-gh-release@v3
+        if: success() && steps.tag.outputs.status == 'success'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.tag.outputs.release_tag }}
+          body_path: release.txt
+          files: ${{ env.FIRMWARE }}/*
+
+      - name: Prune old Actions caches
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          REPO="${{ github.repository }}"
+          DATA=$(gh cache list -R "$REPO" --limit 100 --json id,key,createdAt)
+          delete_ids=$(echo "$DATA" | jq -r --arg dl "${DL_CACHE_KEY:-}" '
+            ( [.[] | select((.key | startswith("lede-25.12-x86_64-cache-openwrt")) or (.key | startswith("cache-openwrt")))] | map(.id) )
+            +
+            ( [.[] | select((.key | startswith("openwrt-dl-")) and .key != $dl)] | map(.id) )
+            +
+            ( [.[] | select(.key | startswith("HEAD-"))] | sort_by(.createdAt) | reverse | .[2:] | map(.id) )
+            | unique | .[]
+          ')
+          for id in $delete_ids; do
+            echo "Deleting old cache id=$id"
+            gh cache delete "$id" -R "$REPO" || true
+          done
+
+      - name: Delete workflow runs
+        if: success()
+        uses: Mattraks/delete-workflow-runs@v2
+        with:
+          retain_days: 1
+          keep_minimum_runs: 3
+
+      - name: Remove old Releases
+        if: success() && steps.tag.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          REPO="${{ github.repository }}"
+          KEEP=2
+          i=0
+          while IFS= read -r tag; do
+            [ -z "$tag" ] && continue
+            if [ "$i" -ge "$KEEP" ]; then
+              echo "Deleting old release and tag: $tag"
+              gh release delete "$tag" --yes --cleanup-tag -R "$REPO" || true
+            fi
+            i=$((i + 1))
+          done < <(gh api "repos/${REPO}/releases" --paginate --jq '.[].tag_name')

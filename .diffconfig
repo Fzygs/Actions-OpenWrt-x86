@@ -1,0 +1,92 @@
+CONFIG_TARGET_x86=y
+CONFIG_TARGET_x86_64=y
+CONFIG_TARGET_x86_64_DEVICE_generic=y
+
+# 镜像与引导配置（同时生成 Legacy BIOS 与 UEFI 镜像）
+CONFIG_GRUB_IMAGES=y
+CONFIG_GRUB_EFI_IMAGES=y
+CONFIG_GRUB_TIMEOUT="3"
+CONFIG_TARGET_KERNEL_PARTSIZE=64
+CONFIG_TARGET_ROOTFS_PARTSIZE=448
+
+# 内核编译瘦身（减少编译耗时与磁盘占用，延续原配置禁用调试/追踪项）
+# CONFIG_KERNEL_DEBUG_INFO is not set
+# CONFIG_KERNEL_BPF_EVENTS is not set
+# CONFIG_KERNEL_FTRACE is not set
+# CONFIG_KERNEL_KPROBES is not set
+# CONFIG_KERNEL_PERF_EVENTS is not set
+# CONFIG_KERNEL_XDP_SOCKETS is not set
+# CONFIG_KERNEL_KEXEC is not set
+# CONFIG_KERNEL_CRASH_DUMP is not set
+
+# 软路由瘦身：移除显卡固件与声卡驱动（保留全部网卡/USB网卡/微码/传感器；如需核显或声卡请删掉对应行）
+# CONFIG_PACKAGE_kmod-drm-amdgpu is not set
+# CONFIG_PACKAGE_kmod-drm-i915 is not set
+# CONFIG_PACKAGE_kmod-sound-hda-core is not set
+# CONFIG_PACKAGE_kmod-sound-hda-codec-realtek is not set
+# CONFIG_PACKAGE_kmod-sound-hda-codec-via is not set
+# CONFIG_PACKAGE_kmod-sound-via82xx is not set
+# CONFIG_PACKAGE_kmod-sound-hda-intel is not set
+# CONFIG_PACKAGE_kmod-sound-hda-codec-hdmi is not set
+# CONFIG_PACKAGE_kmod-sound-i8x0 is not set
+# CONFIG_PACKAGE_kmod-usb-audio is not set
+
+# LuCI 基础、中文与 APK 包管理（coolsnowwolf/lede 已升级至 openwrt-25.12 LuCI + APK）
+CONFIG_PACKAGE_luci=y
+CONFIG_LUCI_LANG_zh_Hans=y
+CONFIG_PACKAGE_default-settings=y
+CONFIG_PACKAGE_luci-theme-bootstrap=y
+# CONFIG_PACKAGE_luci-theme-design is not set
+CONFIG_PACKAGE_luci-app-package-manager=y
+CONFIG_PACKAGE_luci-i18n-package-manager-zh-cn=y
+
+# 防火墙与网络加速（LEDE 25.12 已将 FullCone NAT / BBR / 软硬件加速集成至 firewall4 + luci-app-firewall，替代原 luci-app-turboacc）
+CONFIG_PACKAGE_firewall4=y
+CONFIG_PACKAGE_luci-app-firewall=y
+CONFIG_PACKAGE_luci-i18n-firewall-zh-cn=y
+CONFIG_PACKAGE_kmod-tcp-bbr=y
+
+# 保留原配置已启用的插件与功能
+CONFIG_PACKAGE_luci-app-arpbind=y
+CONFIG_PACKAGE_luci-i18n-arpbind-zh-cn=y
+CONFIG_PACKAGE_luci-app-ddns=y
+CONFIG_PACKAGE_luci-i18n-ddns-zh-cn=y
+CONFIG_PACKAGE_ddns-scripts_aliyun=y
+CONFIG_PACKAGE_ddns-scripts_dnspod=y
+CONFIG_PACKAGE_luci-app-filetransfer=y
+CONFIG_PACKAGE_luci-i18n-filetransfer-zh-cn=y
+CONFIG_PACKAGE_luci-app-upnp=y
+CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
+CONFIG_PACKAGE_ipv6helper=y
+
+# SSR-Plus（fw876/helloworld，保留原选项：Nftables 透明代理 + Xray + ChinaDNS-NG）
+CONFIG_PACKAGE_luci-app-ssr-plus=y
+CONFIG_PACKAGE_luci-i18n-ssr-plus-zh-cn=y
+CONFIG_PACKAGE_luci-app-ssr-plus_Nftables_Transparent_Proxy=y
+CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_NONE_Client=y
+CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_NONE_Server=y
+CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Xray=y
+CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_ChinaDNS_NG=y
+# helloworld 新版在 x86_64 默认开启的额外组件，按原配置关闭以控制固件体积与编译耗时（需要时改为 =y 即可）
+# CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Http_Proxy is not set
+# CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_Mihomo is not set
+# CONFIG_PACKAGE_luci-app-ssr-plus_INCLUDE_GeoData is not set
+
+# 保持原配置禁用项（避免 LEDE DEFAULT_PACKAGES.router 自动重新勾选）
+# CONFIG_PACKAGE_luci-app-autoreboot is not set
+# CONFIG_PACKAGE_luci-app-nlbwmon is not set
+# CONFIG_PACKAGE_nlbwmon is not set
+# CONFIG_PACKAGE_luci-app-vlmcsd is not set
+# CONFIG_PACKAGE_vlmcsd is not set
+# CONFIG_PACKAGE_luci-app-vsftpd is not set
+# CONFIG_PACKAGE_vsftpd-alt is not set
+# CONFIG_PACKAGE_luci-app-wol is not set
+# CONFIG_PACKAGE_etherwake is not set
+
+# 保留原配置的库与常用工具优化项
+CONFIG_LIBSODIUM_MINIMAL=y
+CONFIG_PCRE2_JIT_ENABLED=y
+CONFIG_ZLIB_OPTIMIZE_SPEED=y
+CONFIG_PACKAGE_curl=y
+CONFIG_PACKAGE_jq=y
+CONFIG_PACKAGE_tcping=y
